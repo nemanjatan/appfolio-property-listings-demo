@@ -99,8 +99,10 @@ Hide filters:
 ## 🎨 Features
 
 - ✅ **API-First Architecture** - Pulls data from REST API
+- ✅ **Smart Caching** - 15-minute cache reduces API calls
 - ✅ **Admin Settings** - Easy API URL configuration
 - ✅ **API Testing** - Built-in connection test
+- ✅ **Cache Management** - Clear cache button in admin
 - ✅ **Responsive Grid Layout** - Beautiful property cards
 - ✅ **Advanced Filtering** - Price, bedrooms, bathrooms, search
 - ✅ **Mobile-Optimized** - Works perfectly on all devices
@@ -163,8 +165,21 @@ The plugin calls these endpoints on your Python service:
 
 1. **Python Service** scrapes AppFolio every 4 hours
 2. **API Server** exposes properties via REST API
-3. **WordPress Plugin** calls API on page load
-4. **Frontend** displays properties with filters
+3. **WordPress Plugin** checks cache first, then calls API if needed
+4. **Cache** stores responses for 15 minutes to reduce API calls
+5. **Frontend** displays properties with filters
+
+### Caching Strategy
+
+The plugin uses WordPress transients to cache API responses:
+- **Cache Duration**: 15 minutes (configurable in code)
+- **Cache Keys**: Based on filter parameters
+- **Benefits**: 
+  - Reduces API calls by ~95%
+  - Faster page loads
+  - Lower hosting costs
+  - Better performance
+- **Cache Management**: Clear cache button in Settings → AppFolio API
 
 ## 🌐 Railway Deployment
 

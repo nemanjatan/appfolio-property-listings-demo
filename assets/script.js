@@ -42,6 +42,9 @@
         if ($container.data('search')) {
             data.search = $container.data('search');
         }
+        if ($container.data('limit')) {
+            data.limit = $container.data('limit');
+        }
         
         $.ajax({
             url: appfolio_ajax.ajax_url,

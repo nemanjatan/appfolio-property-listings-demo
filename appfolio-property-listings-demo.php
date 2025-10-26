@@ -29,6 +29,7 @@ class AppFolioPropertyListings {
         add_action('wp_ajax_get_properties', array($this, 'ajax_get_properties'));
         add_action('wp_ajax_nopriv_get_properties', array($this, 'ajax_get_properties'));
         add_action('wp_ajax_appfolio_test_api', array($this, 'ajax_test_api'));
+        add_action('wp_ajax_appfolio_clear_cache', array($this, 'ajax_clear_cache'));
         add_shortcode('appfolio_properties', array($this, 'properties_shortcode'));
     }
     
@@ -105,6 +106,12 @@ class AppFolioPropertyListings {
                 <p>Test if your API is accessible:</p>
                 <button type="button" class="button" id="test-api">Test API Connection</button>
                 <div id="api-test-result" style="margin-top: 10px;"></div>
+                
+                <hr>
+                <h2>Cache Management</h2>
+                <p>Clear cached property data to force a fresh fetch from the API:</p>
+                <button type="button" class="button" id="clear-cache">Clear Cache</button>
+                <div id="cache-result" style="margin-top: 10px;"></div>
             <?php endif; ?>
         </div>
         
@@ -130,6 +137,30 @@ class AppFolioPropertyListings {
                     },
                     error: function() {
                         $result.html('<div class="notice notice-error"><p>✗ Failed to connect to API.</p></div>');
+                    }
+                });
+            });
+            
+            $('#clear-cache').on('click', function() {
+                var $result = $('#cache-result');
+                $result.html('<span class="spinner is-active"></span> Clearing cache...');
+                
+                $.ajax({
+                    url: ajaxurl,
+                    type: 'POST',
+                    data: {
+                        action: 'appfolio_clear_cache',
+                        nonce: '<?php echo wp_create_nonce('appfolio_clear_cache'); ?>'
+                    },
+                    success: function(response) {
+                        if (response.success) {
+                            $result.html('<div class="notice notice-success"><p>✓ Cache cleared successfully!</p></div>');
+                        } else {
+                            $result.html('<div class="notice notice-error"><p>✗ Error: ' + response.data + '</p></div>');
+                        }
+                    },
+                    error: function() {
+                        $result.html('<div class="notice notice-error"><p>✗ Failed to clear cache.</p></div>');
                     }
                 });
             });
@@ -181,6 +212,21 @@ class AppFolioPropertyListings {
         if (isset($_POST['search']) && !empty($_POST['search'])) {
             $filters['search'] = sanitize_text_field($_POST['search']);
         }
+        if (isset($_POST['limit']) && !empty($_POST['limit'])) {
+            $filters['limit'] = intval($_POST['limit']);
+        }
+        
+        // Create cache key based on filters
+        $cache_key = 'appfolio_properties_' . md5(serialize($filters));
+        
+        // Try to get from cache first
+        $cached_data = get_transient($cache_key);
+        
+        if ($cached_data !== false) {
+            // Return cached data
+            wp_send_json_success($cached_data);
+            return;
+        }
         
         // Build API URL
         $api_endpoint = trailingslashit($api_url) . 'api/properties';
@@ -219,6 +265,10 @@ class AppFolioPropertyListings {
             wp_send_json_error('API request failed');
             return;
         }
+        
+        // Cache the data for 15 minutes (900 seconds)
+        // You can adjust this based on how often your Python scraper updates
+        set_transient($cache_key, $data['data'], 15 * MINUTE_IN_SECONDS);
         
         // Return properties
         wp_send_json_success($data['data']);
@@ -263,6 +313,25 @@ class AppFolioPropertyListings {
     }
     
     /**
+     * Clear cache
+     */
+    public function ajax_clear_cache() {
+        check_ajax_referer('appfolio_clear_cache', 'nonce');
+        
+        // Delete all transient cache entries
+        global $wpdb;
+        $deleted = $wpdb->query(
+            "DELETE FROM {$wpdb->options} WHERE option_name LIKE '_transient_appfolio_properties_%' OR option_name LIKE '_transient_timeout_appfolio_properties_%'"
+        );
+        
+        if ($deleted !== false) {
+            wp_send_json_success(array('message' => 'Cache cleared successfully', 'count' => $deleted));
+        } else {
+            wp_send_json_error('Failed to clear cache');
+        }
+    }
+    
+    /**
      * Properties shortcode
      */
     public function properties_shortcode($atts) {
@@ -272,7 +341,8 @@ class AppFolioPropertyListings {
             'max_price' => '',
             'bedrooms' => '',
             'bathrooms' => '',
-            'search' => ''
+            'search' => '',
+            'limit' => ''
         ), $atts);
         
         ob_start();
@@ -282,7 +352,8 @@ class AppFolioPropertyListings {
              data-max-price="<?php echo esc_attr($atts['max_price']); ?>"
              data-bedrooms="<?php echo esc_attr($atts['bedrooms']); ?>"
              data-bathrooms="<?php echo esc_attr($atts['bathrooms']); ?>"
-             data-search="<?php echo esc_attr($atts['search']); ?>">
+             data-search="<?php echo esc_attr($atts['search']); ?>"
+             data-limit="<?php echo esc_attr($atts['limit']); ?>">
             
             <?php if ($atts['show_filters'] === 'true'): ?>
             <div class="property-filters">
