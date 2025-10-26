@@ -19,13 +19,34 @@
      * Load properties via AJAX
      */
     function loadProperties() {
+        // Get initial filter values from shortcode attributes
+        const $container = $('#appfolio-properties-container');
+        const data = {
+            action: 'get_properties',
+            nonce: appfolio_ajax.nonce
+        };
+        
+        // Add filters from shortcode attributes
+        if ($container.data('min-price')) {
+            data.min_price = $container.data('min-price');
+        }
+        if ($container.data('max-price')) {
+            data.max_price = $container.data('max-price');
+        }
+        if ($container.data('bedrooms')) {
+            data.bedrooms = $container.data('bedrooms');
+        }
+        if ($container.data('bathrooms')) {
+            data.bathrooms = $container.data('bathrooms');
+        }
+        if ($container.data('search')) {
+            data.search = $container.data('search');
+        }
+        
         $.ajax({
             url: appfolio_ajax.ajax_url,
             type: 'POST',
-            data: {
-                action: 'get_properties',
-                nonce: appfolio_ajax.nonce
-            },
+            data: data,
             beforeSend: function() {
                 $('#properties-loading').show();
                 $('#properties-grid').empty();
@@ -37,6 +58,7 @@
                     filteredProperties = [...allProperties];
                     displayProperties(filteredProperties);
                 } else {
+                    console.error('API Error:', response.data);
                     showNoProperties();
                 }
             },
@@ -72,7 +94,16 @@
      * Create a property card element
      */
     function createPropertyCard(property) {
-        const imageUrl = property.featured_image || (property.images && property.images[0]) || '';
+        // Handle both single image URL (from API) and array of images
+        let imageUrl = '';
+        if (property.featured_image) {
+            imageUrl = property.featured_image;
+        } else if (property.images && Array.isArray(property.images) && property.images.length > 0) {
+            imageUrl = property.images[0];
+        } else if (typeof property.images === 'string' && property.images) {
+            imageUrl = property.images;
+        }
+        
         const price = property.price ? formatPrice(property.price) : 'Price on Request';
         const address = property.address || 'Address not available';
         const title = property.title || 'Property Listing';
@@ -86,7 +117,7 @@
             <div class="property-card" data-property-id="${property.id}">
                 <div class="property-image">
                     ${imageUrl ? 
-                        `<img src="${imageUrl}" alt="${title}" loading="lazy">` : 
+                        `<img src="${imageUrl}" alt="${escapeHtml(title)}" loading="lazy">` : 
                         `<div class="property-image-placeholder">
                             <div class="icon">🏠</div>
                             <div>No Image Available</div>
@@ -95,8 +126,8 @@
                 </div>
                 <div class="property-content">
                     <div class="property-price">${price}</div>
-                    <div class="property-address">${address}</div>
-                    <div class="property-title">${title}</div>
+                    <div class="property-address">${escapeHtml(address)}</div>
+                    <div class="property-title">${escapeHtml(title)}</div>
                     
                     ${bedrooms || bathrooms || squareFeet ? `
                         <div class="property-details">
@@ -115,11 +146,11 @@
                         </div>
                     ` : ''}
                     
-                    ${description ? `<div class="property-description">${description}</div>` : ''}
+                    ${description ? `<div class="property-description">${escapeHtml(description)}</div>` : ''}
                     
                     <div class="property-actions">
                         ${property.original_url ? 
-                            `<a href="${property.original_url}" target="_blank" class="btn btn-primary">View Details</a>` : 
+                            `<a href="${escapeHtml(property.original_url)}" target="_blank" class="btn btn-primary">View Details</a>` : 
                             `<button class="btn btn-primary" disabled>View Details</button>`
                         }
                         <button class="btn btn-secondary" onclick="contactProperty(${property.id})">Contact</button>
@@ -129,6 +160,20 @@
         `);
         
         return $card;
+    }
+    
+    /**
+     * Escape HTML to prevent XSS
+     */
+    function escapeHtml(text) {
+        const map = {
+            '&': '&amp;',
+            '<': '&lt;',
+            '>': '&gt;',
+            '"': '&quot;',
+            "'": '&#039;'
+        };
+        return text ? text.replace(/[&<>"']/g, function(m) { return map[m]; }) : '';
     }
     
     /**
@@ -152,7 +197,7 @@
     }
     
     /**
-     * Apply all active filters
+     * Apply all active filters (client-side filtering for better UX)
      */
     function applyFilters() {
         const priceFilter = $('#price-filter').val();
@@ -177,7 +222,7 @@
             
             // Search filter
             if (searchFilter) {
-                const searchText = (property.title + ' ' + property.address + ' ' + property.content).toLowerCase();
+                const searchText = (property.title + ' ' + property.address + ' ' + (property.content || '') + ' ' + (property.description || '')).toLowerCase();
                 if (!searchText.includes(searchFilter)) return false;
             }
             

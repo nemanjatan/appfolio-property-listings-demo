@@ -1,13 +1,32 @@
-# AppFolio Property Listings Demo
+# AppFolio Property Listings API Plugin
 
-WordPress plugin that displays property listings scraped from AppFolio.
+WordPress plugin that displays property listings from the AppFolio REST API.
 
 ## 📦 Plugin Information
 
-- **Name**: AppFolio Property Listings Demo
-- **Version**: 1.0.0
+- **Name**: AppFolio Property Listings API
+- **Version**: 2.0.0
 - **Author**: Nemanja Tanaskovic
-- **Description**: Displays property listings scraped from AppFolio for Farmers Athens
+- **Description**: Displays property listings from AppFolio API for Farmers Athens
+
+## 🏗️ Architecture
+
+This plugin uses an **API-first architecture** where WordPress pulls data from a Python backend service.
+
+```
+┌─────────────────────────────┐
+│   Python Service (Railway)   │
+│   - Scrapes AppFolio         │
+│   - Serves REST API          │
+└──────────┬──────────────────┘
+           │ HTTPS
+           ▼
+┌─────────────────────────────┐
+│   WordPress Plugin          │
+│   - Calls API               │
+│   - Displays Properties     │
+└─────────────────────────────┘
+```
 
 ## 📁 Files
 
@@ -27,11 +46,20 @@ WordPress plugin that displays property listings scraped from AppFolio.
 
 1. Upload the entire plugin folder to `/wp-content/plugins/`
 2. Go to WordPress admin → **Plugins**
-3. Find "AppFolio Property Listings Demo" and click **Activate**
+3. Find "AppFolio Property Listings API" and click **Activate**
+
+## ⚙️ Configuration
+
+### Set API URL:
+
+1. Go to **Settings** → **AppFolio API** in WordPress admin
+2. Enter your Railway API URL (e.g., `https://your-app.up.railway.app`)
+3. Click **Save Changes**
+4. Click **Test API Connection** to verify
 
 ## 📝 Usage
 
-### Shortcode:
+### Basic Shortcode:
 
 Add this shortcode to any page or post:
 
@@ -39,46 +67,71 @@ Add this shortcode to any page or post:
 [appfolio_properties]
 ```
 
-### With Options:
+### With Filters:
+
+Filter properties by price, bedrooms, bathrooms, or search term:
 
 ```
-[appfolio_properties limit="12" show_filters="true"]
+[appfolio_properties min_price="1000" max_price="2000" bedrooms="2"]
+```
+
+Search for specific properties:
+
+```
+[appfolio_properties search="athens"]
+```
+
+Hide filters:
+
+```
+[appfolio_properties show_filters="false"]
 ```
 
 ### Parameters:
 
-- `limit` - Number of properties to display (default: all)
-- `show_filters` - Show/hide filters (default: true)
+- `show_filters` - Show/hide filter UI (default: true)
+- `min_price` - Minimum rent price (e.g., "1000")
+- `max_price` - Maximum rent price (e.g., "2000")
+- `bedrooms` - Number of bedrooms (e.g., "2")
+- `bathrooms` - Number of bathrooms (e.g., "1.5")
+- `search` - Search term (searches title, address, description)
 
 ## 🎨 Features
 
-- ✅ Responsive grid layout
-- ✅ Advanced filtering (price, bedrooms, search)
-- ✅ Mobile-optimized design
-- ✅ AJAX-powered frontend
-- ✅ Custom post type for properties
-- ✅ Admin interface for management
+- ✅ **API-First Architecture** - Pulls data from REST API
+- ✅ **Admin Settings** - Easy API URL configuration
+- ✅ **API Testing** - Built-in connection test
+- ✅ **Responsive Grid Layout** - Beautiful property cards
+- ✅ **Advanced Filtering** - Price, bedrooms, bathrooms, search
+- ✅ **Mobile-Optimized** - Works perfectly on all devices
+- ✅ **AJAX-Powered** - No page refresh
+- ✅ **Real-Time Search** - Instant filtering
+- ✅ **XSS Protection** - Secure HTML escaping
 
 ## 🔧 Technical Details
 
-### Custom Post Type:
-- **Type**: `appfolio_property`
-- **Slug**: `/appfolio-property/`
+### API Endpoints:
 
-### Custom Fields:
-- `_property_price` - Monthly rent
-- `_property_address` - Full address
-- `_property_bedrooms` - Number of bedrooms
-- `_property_bathrooms` - Number of bathrooms
-- `_property_square_feet` - Square footage
-- `_property_original_url` - Link to AppFolio listing
-- `_property_images` - Image URLs (one per line)
+The plugin calls these endpoints on your Python service:
+
+- `GET /api/properties` - Get all properties
+- `GET /api/properties?min_price=1000&max_price=2000` - Filtered properties
+- `GET /api/properties?search=athens` - Search properties
 
 ### AJAX Endpoint:
+
 - **Action**: `get_properties`
 - **URL**: WordPress AJAX URL
 - **Method**: POST
 - **Nonce**: Required
+
+### WordPress Hooks:
+
+- `admin_menu` - Adds settings page
+- `admin_init` - Registers settings
+- `wp_enqueue_scripts` - Loads CSS/JS
+- `wp_ajax_get_properties` - AJAX handler
+- `appfolio_properties` - Shortcode
 
 ## 🎯 Frontend Features
 
@@ -89,12 +142,12 @@ Add this shortcode to any page or post:
 - Bedroom/bathroom count
 - Square footage
 - Property description
-- View Details button
+- View Details button (links to AppFolio)
 - Contact button
 
 ### Filtering:
-- Price range dropdown
-- Bedroom count filter
+- Price range dropdown (Under $1,000, $1,000-$1,500, etc.)
+- Bedroom count filter (1+, 2+, 3+, 4+)
 - Search bar for keywords
 - Real-time filtering
 - No page refresh
@@ -106,49 +159,78 @@ Add this shortcode to any page or post:
 - **Mobile**: Single column
 - All features work on all devices
 
-## 🔄 Data Source
+## 🔄 Data Flow
 
-The plugin reads property data from:
-- WordPress custom post type (manual entry)
-- JSON file created by Python scraper
-- AJAX endpoint for dynamic loading
+1. **Python Service** scrapes AppFolio every 4 hours
+2. **API Server** exposes properties via REST API
+3. **WordPress Plugin** calls API on page load
+4. **Frontend** displays properties with filters
 
 ## 🌐 Railway Deployment
 
-This plugin is designed to work with the Python scraper on Railway:
+This plugin works with the Python backend service on Railway:
 
-1. Python scraper saves data to JSON
-2. WordPress plugin reads from JSON
-3. Properties display on website
-4. Auto-updates every 4 hours
+1. Deploy Python service to Railway
+2. Get your Railway URL (e.g., `https://your-app.up.railway.app`)
+3. Configure API URL in WordPress Settings → AppFolio API
+4. Add shortcode to pages
+5. Done!
 
-See parent directory's `/RAILWAY_DEPLOYMENT.md` for setup instructions.
+See the Python backend's README for deployment instructions.
 
 ## 🐛 Troubleshooting
 
 ### Properties Not Showing:
-- Check plugin is activated
-- Verify JSON file exists
-- Check AJAX endpoint is accessible
-- Clear WordPress cache
+- ✅ Check plugin is activated
+- ✅ Verify API URL is configured in Settings → AppFolio API
+- ✅ Test API connection using the "Test API Connection" button
+- ✅ Check API logs on Railway
+- ✅ Clear WordPress cache
+
+### API Connection Failed:
+- ✅ Verify Railway service is running
+- ✅ Check API URL format (no trailing slash)
+- ✅ Test API URL in browser: `https://your-app.up.railway.app/api/properties`
+- ✅ Check firewall/CORS settings
 
 ### Images Not Loading:
-- Check image URLs are valid
-- Verify CORS settings
-- Test in browser console
+- ✅ Check image URLs are valid
+- ✅ Verify CORS settings on API
+- ✅ Test in browser console
+- ✅ Check Railway logs
 
 ### Filters Not Working:
-- Check jQuery is loaded
-- Verify JavaScript is enqueued
-- Check browser console for errors
+- ✅ Check jQuery is loaded
+- ✅ Verify JavaScript is enqueued
+- ✅ Check browser console for errors
+- ✅ Clear browser cache
+
+## 🔐 Security
+
+- API URL stored securely in WordPress options
+- Nonce verification on all AJAX requests
+- HTML escaping to prevent XSS
+- Input sanitization
+- Proper capability checks
 
 ## 📞 Support
 
 For issues or questions:
-- Check WordPress error logs
-- Test AJAX endpoints
+- Check WordPress error logs (`wp-content/debug.log`)
+- Test API endpoints directly
 - Verify plugin activation
-- Check browser console
+- Check browser console for JavaScript errors
+- Review Railway logs for API issues
+
+## 🔄 Migration from Version 1.0
+
+If you were using the old version with custom post types:
+
+1. Install this new version
+2. Configure API URL in Settings → AppFolio API
+3. Remove old custom post types (optional)
+4. Update shortcodes on pages
+5. Done!
 
 ## 📄 License
 

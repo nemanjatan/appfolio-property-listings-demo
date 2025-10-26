@@ -1,8 +1,8 @@
 <?php
 /**
- * Plugin Name: AppFolio Property Listings Demo
- * Description: Displays property listings scraped from AppFolio for Farmers Athens
- * Version: 1.0.0
+ * Plugin Name: AppFolio Property Listings API
+ * Description: Displays property listings from AppFolio API for Farmers Athens
+ * Version: 2.0.0
  * Author: Nemanja Tanaskovic
  * Plugin URI: https://farmersathens.com
  */
@@ -14,122 +14,136 @@ if (!defined('ABSPATH')) {
 
 class AppFolioPropertyListings {
     
+    private $api_url;
+    
     public function __construct() {
-        add_action('init', array($this, 'init'));
+        // Initialize API URL from settings
+        $this->api_url = get_option('appfolio_api_url', '');
+        
+        // Admin hooks
+        add_action('admin_menu', array($this, 'add_admin_menu'));
+        add_action('admin_init', array($this, 'register_settings'));
+        
+        // Frontend hooks
         add_action('wp_enqueue_scripts', array($this, 'enqueue_scripts'));
         add_action('wp_ajax_get_properties', array($this, 'ajax_get_properties'));
         add_action('wp_ajax_nopriv_get_properties', array($this, 'ajax_get_properties'));
+        add_action('wp_ajax_appfolio_test_api', array($this, 'ajax_test_api'));
         add_shortcode('appfolio_properties', array($this, 'properties_shortcode'));
     }
     
-    public function init() {
-        // Register custom post type for properties
-        register_post_type('appfolio_property', array(
-            'labels' => array(
-                'name' => 'Properties',
-                'singular_name' => 'Property',
-                'add_new' => 'Add New Property',
-                'add_new_item' => 'Add New Property',
-                'edit_item' => 'Edit Property',
-                'new_item' => 'New Property',
-                'view_item' => 'View Property',
-                'search_items' => 'Search Properties',
-                'not_found' => 'No properties found',
-                'not_found_in_trash' => 'No properties found in trash'
-            ),
-            'public' => true,
-            'has_archive' => true,
-            'supports' => array('title', 'editor', 'thumbnail', 'custom-fields'),
-            'menu_icon' => 'dashicons-building',
-            'show_in_rest' => true
-        ));
-        
-        // Add custom fields
-        add_action('add_meta_boxes', array($this, 'add_meta_boxes'));
-        add_action('save_post', array($this, 'save_meta_boxes'));
-    }
-    
-    public function add_meta_boxes() {
-        add_meta_box(
-            'property_details',
-            'Property Details',
-            array($this, 'property_details_callback'),
-            'appfolio_property',
-            'normal',
-            'high'
+    /**
+     * Add admin menu
+     */
+    public function add_admin_menu() {
+        add_options_page(
+            'AppFolio API Settings',
+            'AppFolio API',
+            'manage_options',
+            'appfolio-api-settings',
+            array($this, 'admin_page')
         );
     }
     
-    public function property_details_callback($post) {
-        wp_nonce_field('property_details_nonce', 'property_details_nonce');
+    /**
+     * Register settings
+     */
+    public function register_settings() {
+        register_setting('appfolio_api_settings', 'appfolio_api_url', array(
+            'type' => 'string',
+            'sanitize_callback' => 'esc_url_raw',
+            'default' => ''
+        ));
+    }
+    
+    /**
+     * Admin settings page
+     */
+    public function admin_page() {
+        if (!current_user_can('manage_options')) {
+            return;
+        }
         
-        $price = get_post_meta($post->ID, '_property_price', true);
-        $address = get_post_meta($post->ID, '_property_address', true);
-        $bedrooms = get_post_meta($post->ID, '_property_bedrooms', true);
-        $bathrooms = get_post_meta($post->ID, '_property_bathrooms', true);
-        $square_feet = get_post_meta($post->ID, '_property_square_feet', true);
-        $original_url = get_post_meta($post->ID, '_property_original_url', true);
-        $images = get_post_meta($post->ID, '_property_images', true);
+        // Update API URL if form was submitted
+        if (isset($_POST['appfolio_api_url'])) {
+            update_option('appfolio_api_url', esc_url_raw($_POST['appfolio_api_url']));
+            $this->api_url = esc_url_raw($_POST['appfolio_api_url']);
+            echo '<div class="notice notice-success"><p>Settings saved!</p></div>';
+        }
         
+        $api_url = get_option('appfolio_api_url', '');
         ?>
-        <table class="form-table">
-            <tr>
-                <th><label for="property_price">Price</label></th>
-                <td><input type="text" id="property_price" name="property_price" value="<?php echo esc_attr($price); ?>" /></td>
-            </tr>
-            <tr>
-                <th><label for="property_address">Address</label></th>
-                <td><input type="text" id="property_address" name="property_address" value="<?php echo esc_attr($address); ?>" /></td>
-            </tr>
-            <tr>
-                <th><label for="property_bedrooms">Bedrooms</label></th>
-                <td><input type="number" id="property_bedrooms" name="property_bedrooms" value="<?php echo esc_attr($bedrooms); ?>" /></td>
-            </tr>
-            <tr>
-                <th><label for="property_bathrooms">Bathrooms</label></th>
-                <td><input type="number" id="property_bathrooms" name="property_bathrooms" value="<?php echo esc_attr($bathrooms); ?>" step="0.5" /></td>
-            </tr>
-            <tr>
-                <th><label for="property_square_feet">Square Feet</label></th>
-                <td><input type="number" id="property_square_feet" name="property_square_feet" value="<?php echo esc_attr($square_feet); ?>" /></td>
-            </tr>
-            <tr>
-                <th><label for="property_original_url">Original URL</label></th>
-                <td><input type="url" id="property_original_url" name="property_original_url" value="<?php echo esc_attr($original_url); ?>" /></td>
-            </tr>
-            <tr>
-                <th><label for="property_images">Images (one per line)</label></th>
-                <td><textarea id="property_images" name="property_images" rows="5" cols="50"><?php echo esc_textarea($images); ?></textarea></td>
-            </tr>
-        </table>
+        <div class="wrap">
+            <h1>AppFolio API Settings</h1>
+            <form method="post" action="">
+                <?php wp_nonce_field('appfolio_api_settings'); ?>
+                <table class="form-table">
+                    <tr>
+                        <th scope="row">
+                            <label for="appfolio_api_url">API URL</label>
+                        </th>
+                        <td>
+                            <input type="url" 
+                                   id="appfolio_api_url" 
+                                   name="appfolio_api_url" 
+                                   value="<?php echo esc_attr($api_url); ?>" 
+                                   class="regular-text"
+                                   placeholder="https://your-app.up.railway.app">
+                            <p class="description">
+                                Enter your Railway API URL. Make sure to include the full URL without trailing slash.<br>
+                                Example: <code>https://your-app.up.railway.app</code>
+                            </p>
+                        </td>
+                    </tr>
+                </table>
+                <?php submit_button(); ?>
+            </form>
+            
+            <?php if ($api_url): ?>
+                <hr>
+                <h2>API Test</h2>
+                <p>Test if your API is accessible:</p>
+                <button type="button" class="button" id="test-api">Test API Connection</button>
+                <div id="api-test-result" style="margin-top: 10px;"></div>
+            <?php endif; ?>
+        </div>
+        
+        <script>
+        jQuery(document).ready(function($) {
+            $('#test-api').on('click', function() {
+                var $result = $('#api-test-result');
+                $result.html('<span class="spinner is-active"></span> Testing...');
+                
+                $.ajax({
+                    url: ajaxurl,
+                    type: 'POST',
+                    data: {
+                        action: 'appfolio_test_api',
+                        nonce: '<?php echo wp_create_nonce('appfolio_test_api'); ?>'
+                    },
+                    success: function(response) {
+                        if (response.success) {
+                            $result.html('<div class="notice notice-success"><p>✓ API is accessible! Found ' + response.data.count + ' properties.</p></div>');
+                        } else {
+                            $result.html('<div class="notice notice-error"><p>✗ Error: ' + response.data + '</p></div>');
+                        }
+                    },
+                    error: function() {
+                        $result.html('<div class="notice notice-error"><p>✗ Failed to connect to API.</p></div>');
+                    }
+                });
+            });
+        });
+        </script>
         <?php
     }
     
-    public function save_meta_boxes($post_id) {
-        if (!isset($_POST['property_details_nonce']) || !wp_verify_nonce($_POST['property_details_nonce'], 'property_details_nonce')) {
-            return;
-        }
-        
-        if (defined('DOING_AUTOSAVE') && DOING_AUTOSAVE) {
-            return;
-        }
-        
-        if (!current_user_can('edit_post', $post_id)) {
-            return;
-        }
-        
-        $fields = array('property_price', 'property_address', 'property_bedrooms', 'property_bathrooms', 'property_square_feet', 'property_original_url', 'property_images');
-        
-        foreach ($fields as $field) {
-            if (isset($_POST[$field])) {
-                update_post_meta($post_id, '_' . $field, sanitize_text_field($_POST[$field]));
-            }
-        }
-    }
-    
+    /**
+     * Enqueue scripts and styles
+     */
     public function enqueue_scripts() {
-        wp_enqueue_style('appfolio-properties', plugin_dir_url(__FILE__) . 'assets/style.css', array(), '1.0.0');
-        wp_enqueue_script('appfolio-properties', plugin_dir_url(__FILE__) . 'assets/script.js', array('jquery'), '1.0.0', true);
+        wp_enqueue_style('appfolio-properties', plugin_dir_url(__FILE__) . 'assets/style.css', array(), '2.0.0');
+        wp_enqueue_script('appfolio-properties', plugin_dir_url(__FILE__) . 'assets/script.js', array('jquery'), '2.0.0', true);
         
         wp_localize_script('appfolio-properties', 'appfolio_ajax', array(
             'ajax_url' => admin_url('admin-ajax.php'),
@@ -137,55 +151,139 @@ class AppFolioPropertyListings {
         ));
     }
     
+    /**
+     * AJAX handler to get properties from API
+     */
     public function ajax_get_properties() {
         check_ajax_referer('appfolio_nonce', 'nonce');
         
-        $args = array(
-            'post_type' => 'appfolio_property',
-            'post_status' => 'publish',
-            'posts_per_page' => -1,
-            'meta_query' => array(
-                array(
-                    'key' => '_property_price',
-                    'compare' => 'EXISTS'
-                )
-            )
-        );
+        $api_url = get_option('appfolio_api_url', '');
         
-        $properties = get_posts($args);
-        $formatted_properties = array();
-        
-        foreach ($properties as $property) {
-            $images = get_post_meta($property->ID, '_property_images', true);
-            $image_array = $images ? explode("\n", $images) : array();
-            
-            $formatted_properties[] = array(
-                'id' => $property->ID,
-                'title' => $property->post_title,
-                'content' => $property->post_content,
-                'price' => get_post_meta($property->ID, '_property_price', true),
-                'address' => get_post_meta($property->ID, '_property_address', true),
-                'bedrooms' => get_post_meta($property->ID, '_property_bedrooms', true),
-                'bathrooms' => get_post_meta($property->ID, '_property_bathrooms', true),
-                'square_feet' => get_post_meta($property->ID, '_property_square_feet', true),
-                'original_url' => get_post_meta($property->ID, '_property_original_url', true),
-                'images' => array_filter($image_array),
-                'featured_image' => get_the_post_thumbnail_url($property->ID, 'large')
-            );
+        if (empty($api_url)) {
+            wp_send_json_error('API URL not configured. Please set it in Settings → AppFolio API.');
+            return;
         }
         
-        wp_send_json_success($formatted_properties);
+        // Get filter parameters
+        $filters = array();
+        if (isset($_POST['min_price']) && !empty($_POST['min_price'])) {
+            $filters['min_price'] = intval($_POST['min_price']);
+        }
+        if (isset($_POST['max_price']) && !empty($_POST['max_price'])) {
+            $filters['max_price'] = intval($_POST['max_price']);
+        }
+        if (isset($_POST['bedrooms']) && !empty($_POST['bedrooms'])) {
+            $filters['bedrooms'] = intval($_POST['bedrooms']);
+        }
+        if (isset($_POST['bathrooms']) && !empty($_POST['bathrooms'])) {
+            $filters['bathrooms'] = floatval($_POST['bathrooms']);
+        }
+        if (isset($_POST['search']) && !empty($_POST['search'])) {
+            $filters['search'] = sanitize_text_field($_POST['search']);
+        }
+        
+        // Build API URL
+        $api_endpoint = trailingslashit($api_url) . 'api/properties';
+        if (!empty($filters)) {
+            $api_endpoint .= '?' . http_build_query($filters);
+        }
+        
+        // Make API request
+        $response = wp_remote_get($api_endpoint, array(
+            'timeout' => 30,
+            'headers' => array(
+                'Accept' => 'application/json'
+            )
+        ));
+        
+        if (is_wp_error($response)) {
+            wp_send_json_error('Failed to connect to API: ' . $response->get_error_message());
+            return;
+        }
+        
+        $status_code = wp_remote_retrieve_response_code($response);
+        if ($status_code !== 200) {
+            wp_send_json_error('API returned error code: ' . $status_code);
+            return;
+        }
+        
+        $body = wp_remote_retrieve_body($response);
+        $data = json_decode($body, true);
+        
+        if (!$data || !isset($data['success'])) {
+            wp_send_json_error('Invalid API response format');
+            return;
+        }
+        
+        if (!$data['success']) {
+            wp_send_json_error('API request failed');
+            return;
+        }
+        
+        // Return properties
+        wp_send_json_success($data['data']);
     }
     
+    /**
+     * Test API connection
+     */
+    public function ajax_test_api() {
+        check_ajax_referer('appfolio_test_api', 'nonce');
+        
+        $api_url = get_option('appfolio_api_url', '');
+        
+        if (empty($api_url)) {
+            wp_send_json_error('API URL not configured');
+            return;
+        }
+        
+        $api_endpoint = trailingslashit($api_url) . 'api/properties';
+        
+        $response = wp_remote_get($api_endpoint, array(
+            'timeout' => 10,
+            'headers' => array(
+                'Accept' => 'application/json'
+            )
+        ));
+        
+        if (is_wp_error($response)) {
+            wp_send_json_error($response->get_error_message());
+            return;
+        }
+        
+        $body = wp_remote_retrieve_body($response);
+        $data = json_decode($body, true);
+        
+        if (!$data || !isset($data['success'])) {
+            wp_send_json_error('Invalid API response');
+            return;
+        }
+        
+        wp_send_json_success(array('count' => isset($data['count']) ? $data['count'] : 0));
+    }
+    
+    /**
+     * Properties shortcode
+     */
     public function properties_shortcode($atts) {
         $atts = shortcode_atts(array(
-            'limit' => 12,
-            'show_filters' => 'true'
+            'show_filters' => 'true',
+            'min_price' => '',
+            'max_price' => '',
+            'bedrooms' => '',
+            'bathrooms' => '',
+            'search' => ''
         ), $atts);
         
         ob_start();
         ?>
-        <div id="appfolio-properties-container">
+        <div id="appfolio-properties-container" 
+             data-min-price="<?php echo esc_attr($atts['min_price']); ?>"
+             data-max-price="<?php echo esc_attr($atts['max_price']); ?>"
+             data-bedrooms="<?php echo esc_attr($atts['bedrooms']); ?>"
+             data-bathrooms="<?php echo esc_attr($atts['bathrooms']); ?>"
+             data-search="<?php echo esc_attr($atts['search']); ?>">
+            
             <?php if ($atts['show_filters'] === 'true'): ?>
             <div class="property-filters">
                 <div class="filter-group">
@@ -235,15 +333,3 @@ class AppFolioPropertyListings {
 
 // Initialize the plugin
 new AppFolioPropertyListings();
-
-// Activation hook
-register_activation_hook(__FILE__, function() {
-    // Flush rewrite rules
-    flush_rewrite_rules();
-});
-
-// Deactivation hook
-register_deactivation_hook(__FILE__, function() {
-    // Flush rewrite rules
-    flush_rewrite_rules();
-});
